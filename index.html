@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Stopwatch — Tốc độ nhân (mặc định x10)</title>
+
+  <!-- Digital-ish font from Google -->
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700;900&display=swap" rel="stylesheet">
+
+  <style>
+    :root{
+      --bg: #ffffff;
+      --fg: #0b0b0b;
+      --muted: #555;
+      --accent: #111;
+    }
+    html,body{
+      height:100%;
+      margin:0;
+      background:var(--bg);
+      color:var(--fg);
+      font-family: "Orbitron", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+
+    .wrap{
+      min-height:100%;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:20px;
+      box-sizing:border-box;
+      flex-direction:column;
+    }
+
+    .clock {
+      background:transparent;
+      padding:30px 36px;
+      border-radius:12px;
+      display:inline-block;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.06);
+    }
+
+    .time {
+      font-size:96px;
+      letter-spacing:4px;
+      color:var(--fg);
+      text-align:center;
+      user-select:none;
+    }
+
+    /* smaller on mobile */
+    @media (max-width:720px){
+      .time{ font-size:56px; }
+    }
+
+    .controls{
+      margin-top:18px;
+      display:flex;
+      gap:10px;
+      align-items:center;
+      justify-content:center;
+      flex-wrap:wrap;
+    }
+
+    button, input[type="number"]{
+      font-family: inherit;
+      font-weight:700;
+      border:0;
+      background:var(--accent);
+      color: white;
+      padding:10px 14px;
+      border-radius:10px;
+      cursor:pointer;
+      box-shadow: 0 6px 14px rgba(0,0,0,0.08);
+      transition:transform .08s ease;
+    }
+    button:active{ transform:translateY(1px); }
+    button.ghost{
+      background:transparent;
+      color:var(--muted);
+      border:1px solid rgba(0,0,0,0.06);
+    }
+
+    .settings{
+      margin-top:14px;
+      display:flex;
+      gap:12px;
+      align-items:center;
+      justify-content:center;
+      flex-wrap:wrap;
+    }
+
+    .label{
+      font-size:14px;
+      color:var(--muted);
+    }
+
+    input[type="number"]{
+      width:84px;
+      text-align:center;
+      font-size:16px;
+    }
+
+    .lapList{
+      margin-top:18px;
+      width:880px;
+      max-width:92%;
+      background:rgba(0,0,0,0.02);
+      padding:10px;
+      border-radius:10px;
+      color:var(--muted);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial;
+    }
+
+    .lapItem{
+      display:flex;
+      justify-content:space-between;
+      padding:6px 8px;
+      border-bottom:1px dashed rgba(0,0,0,0.04);
+      font-weight:600;
+      color:#222;
+    }
+    .topRow{
+      display:flex;
+      gap:12px;
+      align-items:center;
+      justify-content:center;
+      flex-wrap:wrap;
+    }
+
+    .small{
+      font-size:13px;
+      color:var(--muted);
+      margin-top:8px;
+      text-align:center;
+    }
+
+    .danger{
+      background:#b30000;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="clock" role="application" aria-label="Stopwatch">
+      <div id="display" class="time">00:00:00</div>
+
+      <div class="controls">
+        <button id="startBtn">Start</button>
+        <button id="stopBtn" class="ghost">Stop</button>
+        <button id="resetBtn" class="ghost">Reset</button>
+        <button id="lapBtn" class="ghost">Lap</button>
+      </div>
+
+      <div class="settings">
+        <div>
+          <div class="label">Tốc độ (x)</div>
+          <input id="speed" type="number" min="0.1" step="0.1" value="10" title="Tốc độ nhân" />
+        </div>
+
+        <div>
+          <div class="label">Auto-stop tại</div>
+          <select id="autostopSelect" title="Dừng tự động">
+            <option value="none">Không</option>
+            <option value="6h" selected>6:00:00</option>
+            <option value="1h">1:00:00</option>
+            <option value="30m">0:30:00</option>
+          </select>
+        </div>
+
+        <div>
+          <div class="label">&nbsp;</div>
+          <button id="exportLaps" class="ghost">Export Laps</button>
+        </div>
+
+        <div>
+          <div class="label">&nbsp;</div>
+          <button id="copyTime" class="ghost">Copy Time</button>
+        </div>
+      </div>
+
+      <div class="small">
+        Phím: <strong>Space</strong> để Start / Stop — <strong>R</strong> Reset — <strong>L</strong> Lap. <br>
+        Đây là stopwatch **giả** (đếm nội bộ) — tốc độ nhân sẽ làm đồng hồ **chạy nhanh hơn thực tế**.
+      </div>
+    </div>
+
+    <div id="laps" class="lapList" style="display:none;"></div>
+  </div>
+
+<script>
+  // Stopwatch with speed multiplier
+  (function(){
+    const display = document.getElementById('display');
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn  = document.getElementById('stopBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const lapBtn   = document.getElementById('lapBtn');
+    const speedIn  = document.getElementById('speed');
+    const lapsDiv  = document.getElementById('laps');
+    const exportBtn = document.getElementById('exportLaps');
+    const copyBtn = document.getElementById('copyTime');
+    const autostopSelect = document.getElementById('autostopSelect');
+
+    let running = false;
+    let lastNow = 0;
+    let elapsedMs = 0; // simulated elapsed in ms (what the stopwatch shows)
+    let multiplier = parseFloat(speedIn.value) || 10;
+    let rafId = null;
+    let laps = [];
+
+    // auto-stop targets in milliseconds
+    const targets = {
+      'none': Infinity,
+      '6h'  : 6*60*60*1000,
+      '1h'  : 1*60*60*1000,
+      '30m' : 30*60*1000
+    };
+
+    function formatTime(ms){
+      if (ms < 0) ms = 0;
+      const totalSec = Math.floor(ms/1000);
+      const sec = totalSec % 60;
+      const totalMin = Math.floor(totalSec/60);
+      const min = totalMin % 60;
+      const hours = Math.floor(totalMin/60);
+      // pad
+      const hh = String(hours).padStart(2,'0');
+      const mm = String(min).padStart(2,'0');
+      const ss = String(sec).padStart(2,'0');
+      return `${hh}:${mm}:${ss}`;
+    }
+
+    function render(){
+      display.textContent = formatTime(elapsedMs);
+    }
+
+    function tick(now){
+      if (!running) return;
+      if (!lastNow) lastNow = now;
+      const realDelta = now - lastNow; // ms real passed
+      lastNow = now;
+      elapsedMs += realDelta * multiplier;
+      // check autostop
+      const limit = targets[autostopSelect.value] ?? Infinity;
+      if (elapsedMs >= limit){
+        elapsedMs = limit;
+        render();
+        stop();
+        return;
+      }
+      render();
+      rafId = requestAnimationFrame(tick);
+    }
+
+    function start(){
+      if (running) return;
+      running = true;
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+      lastNow = performance.now();
+      rafId = requestAnimationFrame(tick);
+    }
+
+    function stop(){
+      if (!running) return;
+      running = false;
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = null;
+      lastNow = 0;
+    }
+
+    function reset(){
+      stop();
+      elapsedMs = 0;
+      laps = [];
+      lapsDiv.style.display = 'none';
+      lapsDiv.innerHTML = '';
+      render();
+    }
+
+    function lap(){
+      const text = formatTime(elapsedMs);
+      laps.push({timeMs: elapsedMs, text, at: new Date().toISOString()});
+      updateLapsUI();
+    }
+
+    function updateLapsUI(){
+      if (laps.length === 0){
+        lapsDiv.style.display = 'none';
+        lapsDiv.innerHTML = '';
+        return;
+      }
+      lapsDiv.style.display = 'block';
+      let html = '<div style="font-weight:700;color:#222;padding:6px 8px;border-bottom:1px solid rgba(0,0,0,0.06);">Laps ('+laps.length+')</div>';
+      laps.slice().reverse().forEach((lp, idx) => {
+        html += `<div class="lapItem"><div>Lap ${laps.length - idx}</div><div>${lp.text}</div></div>`;
+      });
+      lapsDiv.innerHTML = html;
+    }
+
+    // events
+    startBtn.addEventListener('click', start);
+    stopBtn.addEventListener('click', stop);
+    resetBtn.addEventListener('click', reset);
+    lapBtn.addEventListener('click', lap);
+
+    speedIn.addEventListener('change', () => {
+      let v = parseFloat(speedIn.value);
+      if (isNaN(v) || v <= 0) v = 1;
+      multiplier = v;
+    });
+
+    exportBtn.addEventListener('click', () => {
+      if (laps.length === 0) {
+        alert('Chưa có laps để export.');
+        return;
+      }
+      const text = laps.map((l,i)=>`Lap ${i+1}\t${l.text}\t${l.at}`).join('\n');
+      const blob = new Blob([text], {type:'text/plain;charset=utf-8'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'laps.txt';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    copyBtn.addEventListener('click', () => {
+      navigator.clipboard?.writeText(formatTime(elapsedMs)).then(()=> {
+        const old = copyBtn.textContent;
+        copyBtn.textContent = 'Copied!';
+        setTimeout(()=> copyBtn.textContent = old, 900);
+      }).catch(()=> {
+        alert('Không copy được — trình duyệt không cho phép.');
+      });
+    });
+
+    // keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Space'){
+        e.preventDefault();
+        if (running) stop(); else start();
+      } else if (e.key.toLowerCase() === 'r'){
+        reset();
+      } else if (e.key.toLowerCase() === 'l'){
+        lap();
+      }
+    });
+
+    // init
+    render();
+    stopBtn.disabled = true;
+
+    // auto-start example (commented out). Uncomment if you want it auto-run.
+    // start();
+
+    // ensure precision on tab inactive: use visibilitychange to update lastNow
+    document.addEventListener('visibilitychange', () => {
+      if (running) lastNow = performance.now();
+    });
+
+    // expose for debug (optional)
+    window._stopwatch = {
+      start, stop, reset, lap, getElapsedMs: () => elapsedMs, setSpeed: (v)=>{ multiplier=v; speedIn.value=v; }
+    };
+  })();
+</script>
+</body>
+  </html>
